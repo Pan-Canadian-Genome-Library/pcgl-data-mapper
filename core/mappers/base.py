@@ -803,9 +803,11 @@ class EntityMapper:
                         self.logger.debug(f"Converted to lowercase: {field}")
             
             elif step_type == 'replace_missing_codes':
-                # Replace missing data codes with numeric values or NaN, and convert column to numeric
+                # Replace missing data codes with a replacement value (or NaN). Does not
+                # change the column's type - pair with a 'convert_to_numeric' step if the
+                # field also needs to become numeric (e.g. for integer-keyed value_mappings).
                 missing_codes = step.get('codes', {})  # Dict mapping codes to replacement values, or list of codes to replace with NaN
-                
+
                 # Support both dict (code → value) and list (codes → NaN) formats
                 if isinstance(missing_codes, list):
                     # List format: replace all codes with NaN
@@ -813,26 +815,23 @@ class EntityMapper:
                 else:
                     # Dict format: explicit code → value mappings
                     code_mappings = missing_codes
-                
+
                 # If fields is empty or not provided, apply to all columns
                 if not fields:
                     fields_to_process = df.columns.tolist()
                     self.logger.info(f"No fields specified, applying to all {len(fields_to_process)} columns")
                 else:
                     fields_to_process = fields
-                
+
                 for field in fields_to_process:
                     if field in df.columns:
-                        # Replace missing codes with numeric values (or NaN)
+                        # Replace missing codes with their replacement value (or NaN)
                         df[field] = df[field].replace(code_mappings)
-                        
-                        # Convert to numeric (coerce any remaining non-numeric to NaN)
-                        df[field] = pd.to_numeric(df[field], errors='coerce')
-                        
-                        self.logger.debug(f"Replaced codes and converted to numeric: {field} (dtype={df[field].dtype})")
-                
+
+                        self.logger.debug(f"Replaced codes: {field} (dtype={df[field].dtype})")
+
                 if fields_to_process:
-                    self.logger.info(f"Replaced missing codes and converted {len(fields_to_process)} fields to numeric: {code_mappings}")
+                    self.logger.info(f"Replaced missing codes in {len(fields_to_process)} fields: {code_mappings}")
             
             elif step_type == 'convert_to_numeric':
                 # Convert string columns to numeric after replacing missing codes
