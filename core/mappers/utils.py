@@ -350,7 +350,9 @@ def calculate_age_in_days(
     age_years: Optional[Union[float, str]] = None,
     assume_mid_month: bool = True,
     event_offset_days: Optional[int] = None,
-    context: Optional[Dict[str, Any]] = None
+    context: Optional[Dict[str, Any]] = None,
+    birth_date_format: Optional[Union[str, List[str]]] = None,
+    event_date_format: Optional[Union[str, List[str]]] = None
 ) -> Optional[int]:
     """
     Calculate age in days from birth date to event date.
@@ -374,7 +376,10 @@ def calculate_age_in_days(
         event_offset_days: Days offset from event_date (positive for future, negative for past).
                           If provided, calculates age at (event_date + event_offset_days).
         context: Optional context dict with 'participant_id' or 'record_id' for better error messages
-        
+        birth_date_format: strptime format(s) for birth_date; None uses DEFAULT_DATE_FORMATS
+        event_date_format: strptime format(s) for event_date (applies to every
+                          date in an event_date list); None uses DEFAULT_DATE_FORMATS
+
     Returns:
         Age in days (int), or None if calculation not possible
     """
@@ -386,7 +391,7 @@ def calculate_age_in_days(
         for i, candidate_date in enumerate(event_date):
             if pd.notna(candidate_date):
                 # Try to parse this date
-                parsed = parse_date(candidate_date, assume_mid_month, context)
+                parsed = parse_date(candidate_date, assume_mid_month, context, event_date_format)
                 if parsed is not None:
                     event_date_to_use = candidate_date
                     event_date_field_used = field_names[i] if i < len(field_names) else f"field_{i}"
@@ -409,14 +414,14 @@ def calculate_age_in_days(
     if pd.notna(birth_date) and pd.notna(event_date_to_use):
         try:
             # Parse birth date - handle multiple formats
-            birth_dt = parse_date(birth_date, assume_mid_month, context)
+            birth_dt = parse_date(birth_date, assume_mid_month, context, birth_date_format)
             if birth_dt is None:
                 ctx = _format_context(context)
                 logger.warning(f"{ctx}Could not parse birth_date: {birth_date}")
                 raise ValueError(f"Could not parse birth_date: {birth_date}")
             
             # Parse event date - handle multiple date formats
-            event_dt = parse_date(event_date_to_use, assume_mid_month, context)
+            event_dt = parse_date(event_date_to_use, assume_mid_month, context, event_date_format)
             if event_dt is None:
                 ctx = _format_context(context)
                 logger.warning(f"{ctx}Could not parse event_date: {event_date_to_use}")
@@ -474,25 +479,39 @@ def calculate_age_in_days(
     return None
 
 
+DEFAULT_DATE_FORMATS = [
+    '%Y-%m-%d',
+    '%Y/%m/%d',
+    '%Y%m%d',
+    '%m/%d/%Y',
+    '%d/%m/%Y',
+]
+
+
 def parse_date(
     date_value: Optional[Union[str, datetime, date]],
     assume_mid_month: bool = False,
-    context: Optional[Dict[str, Any]] = None
+    context: Optional[Dict[str, Any]] = None,
+    date_format: Optional[Union[str, List[str]]] = None
 ) -> Optional[date]:
     """
     Parse date from various formats.
-    
+
     Handles:
     - String in 'YYYY/MM/DD', 'YYYY-MM-DD', 'YYYYMMDD' formats
     - String in 'YYYY-MM', 'YYYY/MM' (partial date)
     - datetime object
     - date object
-    
+
     Args:
         date_value: Date in various formats
         assume_mid_month: If True and date is partial (year/month only),
                          assumes day 15 (default: True)
-        
+        date_format: strptime format string (or list of them) to parse with
+                    instead of DEFAULT_DATE_FORMATS. When given, only these
+                    formats are tried, so ambiguous values like "9/11/2021"
+                    are read exactly as declared.
+
     Returns:
         Parsed date object, or None if cannot parse
     """
@@ -510,15 +529,11 @@ def parse_date(
     # Handle string
     date_str = str(date_value).strip()
     
-    # Try various formats
-    date_formats = [
-        '%Y-%m-%d',
-        '%Y/%m/%d',
-        '%Y%m%d',
-        '%m/%d/%Y',
-        '%d/%m/%Y',
-    ]
-    
+    if isinstance(date_format, str):
+        date_formats = [date_format]
+    else:
+        date_formats = date_format or DEFAULT_DATE_FORMATS
+
     for fmt in date_formats:
         try:
             return datetime.strptime(date_str, fmt).date()
@@ -536,7 +551,8 @@ def parse_date(
                 continue
     
     ctx = _format_context(context)
-    logger.warning(f"{ctx}Could not parse date: {date_value}")
+    expected = f" (expected format: {date_format})" if date_format else ""
+    logger.warning(f"{ctx}Could not parse date: {date_value}{expected}")
     return None
 
 # ============================================================================
@@ -720,24 +736,26 @@ def convert_nullable_int_columns(
 
 def format_date_to_pcgl(
     date_value: Optional[Union[str, datetime, date]],
-    context: Optional[Dict[str, Any]] = None
+    context: Optional[Dict[str, Any]] = None,
+    date_format: Optional[Union[str, List[str]]] = None
 ) -> Optional[str]:
     """
     Format date to PCGL standard format (YYYY-MM-DD).
-    
+
     Args:
         date_value: Date value (string, datetime, or date object)
         context: Optional context dict with 'participant_id' or 'record_id' for better error messages
-        
+        date_format: strptime format(s) for date_value; None uses DEFAULT_DATE_FORMATS
+
     Returns:
         Formatted date string (YYYY-MM-DD), or None if invalid/missing
     """
     if pd.isna(date_value):
         return None
-    
+
     try:
         # Parse date first
-        parsed_date = parse_date(date_value, context=context)
+        parsed_date = parse_date(date_value, context=context, date_format=date_format)
         if parsed_date:
             return parsed_date.strftime('%Y-%m-%d')
         return None
@@ -750,31 +768,32 @@ def format_date_to_pcgl(
 def calculate_duration_in_days(
     start_date: Optional[Union[str, datetime, date]], 
     end_date: Optional[Union[str, datetime, date]],
-    date_format: str = '%Y/%m/%d'
+    start_date_format: Optional[Union[str, List[str]]] = None,
+    end_date_format: Optional[Union[str, List[str]]] = None
 ) -> Optional[int]:
     """
     Calculate duration in days between two dates.
-    
+
     Args:
         start_date: Start date (string, datetime, or date object)
         end_date: End date (string, datetime, or date object)
-        date_format: Format string for parsing date strings (default: '%Y/%m/%d')
-                    Note: This is primarily for backward compatibility
-        
+        start_date_format: strptime format(s) for start_date; None uses DEFAULT_DATE_FORMATS
+        end_date_format: strptime format(s) for end_date; None uses DEFAULT_DATE_FORMATS
+
     Returns:
         Duration in days (int), or None if calculation not possible
     """
     if pd.isna(start_date) or pd.isna(end_date):
         return None
-    
+
     try:
         # Parse start date
-        start_dt = parse_date(start_date)
+        start_dt = parse_date(start_date, date_format=start_date_format)
         if start_dt is None:
             return None
-        
+
         # Parse end date
-        end_dt = parse_date(end_date)
+        end_dt = parse_date(end_date, date_format=end_date_format)
         if end_dt is None:
             return None
         

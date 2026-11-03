@@ -578,7 +578,8 @@ class EntityMapper:
         df: pd.DataFrame,
         event_date_field: Any,
         age_field: str,
-        participant_id_field: Optional[str] = None
+        participant_id_field: Optional[str] = None,
+        event_date_format: Optional[Any] = None
     ) -> Optional[str]:
         """
         Back-calculate birth date from event date and age.
@@ -594,7 +595,9 @@ class EntityMapper:
             event_date_field: Event date field name (string) or list of field names to try sequentially
             age_field: Age field name (supports numeric years or strings like "24 months")
             participant_id_field: Optional participant ID field name for logging context
-            
+            event_date_format: Optional strptime format (or list) for the event date;
+                              None uses the default format list
+
         Returns:
             Date string in YYYY-MM-DD format, or None if calculation not possible
         """
@@ -627,7 +630,7 @@ class EntityMapper:
         
         try:
             # Parse event date
-            event_dt = parse_date(event_date_value, assume_mid_month=True)
+            event_dt = parse_date(event_date_value, assume_mid_month=True, date_format=event_date_format)
             if event_dt is None:
                 self.logger.debug(f"Could not parse event_date: {event_date_value} from field '{event_date_field_used}'")
                 return None
@@ -945,6 +948,7 @@ class EntityMapper:
                 
                 # Method 2: From event date and age (fallback)
                 event_date_field = params.get('event_date_field')  # Can be string or list
+                event_date_format = params.get('event_date_format')
                 age_field = params.get('age_field')
                 
                 # Need either components (at least year_field) OR event_date + age
@@ -971,7 +975,8 @@ class EntityMapper:
                         # Fallback to age-based calculation (if configured)
                         if has_age_method:
                             date_str = self._construct_date_from_age(
-                                row, df, event_date_field, age_field, participant_id_field
+                                row, df, event_date_field, age_field, participant_id_field,
+                                event_date_format
                             )
                             if date_str is not None:
                                 return date_str
@@ -1880,14 +1885,22 @@ class EntityMapper:
                 apply_note_to_record(record, target_field, source_row, note_fields)
             
             elif target_type == 'date':
+                params = field_config.get('params', {}) or {}
                 participant_id_field = self.config.filters.get('participant_id_field', 'participant_id')
-                apply_date_to_record(record, target_field, source_row, source_field, participant_id_field)
-            
+                apply_date_to_record(
+                    record, target_field, source_row, source_field, participant_id_field,
+                    date_format=params.get('date_format')
+                )
+
             elif target_type == 'duration':
                 params = field_config.get('params', {})
                 start_field = params.get('start_date_field')
                 end_field = params.get('end_date_field')
-                apply_duration_to_record(record, target_field, source_row, start_field, end_field)
+                apply_duration_to_record(
+                    record, target_field, source_row, start_field, end_field,
+                    start_date_format=params.get('start_date_format'),
+                    end_date_format=params.get('end_date_format')
+                )
             
             elif target_type == 'integer':
                 participant_id_field = self.config.filters.get('participant_id_field', 'participant_id')

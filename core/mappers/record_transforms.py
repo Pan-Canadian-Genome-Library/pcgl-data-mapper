@@ -139,6 +139,8 @@ def apply_age_to_record(
         source_row: Source data row
         age_params: Age calculation parameters (birth_date_field, event_date_field, etc.)
                    - event_date_field can be a single field name (str) or list of field names to try sequentially
+                   - birth_date_format / event_date_format: optional strptime format (or list)
+                     for parsing those dates; null uses the default format list
         participant_id_field: Optional field name for participant ID (for context in warnings)
     """
 
@@ -209,7 +211,9 @@ def apply_age_to_record(
         event_date=event_date,
         age_years=age_years,
         event_offset_days=event_offset,
-        context=context
+        context=context,
+        birth_date_format=age_params.get('birth_date_format'),
+        event_date_format=age_params.get('event_date_format')
     )
     
     # Always set the field (can be None to explicitly null out a previously calculated value)
@@ -338,20 +342,23 @@ def apply_date_to_record(
     target_field: str,
     source_row: pd.Series,
     source_field: Optional[Union[str, List[str]]],
-    participant_id_field: Optional[str] = None
+    participant_id_field: Optional[str] = None,
+    date_format: Optional[Union[str, List[str]]] = None
 ) -> None:
     """
     Apply date formatting to a single record.
-    
+
     Converts date values to PCGL standard format (YYYY-MM-DD).
     If source_field is a list, tries each field sequentially and uses the first non-null, parseable date.
-    
+
     Args:
         record: Record dictionary to update (modified in place)
         target_field: Target field name
         source_row: Source data row
         source_field: Source field name or list of field names to try sequentially
         participant_id_field: Optional field name for participant ID (for context in warnings)
+        date_format: Optional strptime format (or list) for the source value(s);
+                    None uses the default format list
     """
     if not source_field:
         return
@@ -368,7 +375,7 @@ def apply_date_to_record(
         for field_name in source_field:
             date_value = source_row.get(field_name)
             if pd.notna(date_value):
-                formatted_date = format_date_to_pcgl(date_value, context=context)
+                formatted_date = format_date_to_pcgl(date_value, context=context, date_format=date_format)
                 if formatted_date is not None:
                     record[target_field] = formatted_date
                     # Log which field was used
@@ -382,7 +389,7 @@ def apply_date_to_record(
         # Single field
         date_value = source_row.get(source_field)
         if pd.notna(date_value):
-            record[target_field] = format_date_to_pcgl(date_value, context=context)
+            record[target_field] = format_date_to_pcgl(date_value, context=context, date_format=date_format)
 
 
 def apply_duration_to_record(
@@ -390,24 +397,28 @@ def apply_duration_to_record(
     target_field: str,
     source_row: pd.Series,
     start_field: Optional[str],
-    end_field: Optional[str]
+    end_field: Optional[str],
+    start_date_format: Optional[Union[str, List[str]]] = None,
+    end_date_format: Optional[Union[str, List[str]]] = None
 ) -> None:
     """
     Apply duration calculation to a single record.
-    
+
     Calculates duration in days between start and end dates.
-    
+
     Args:
         record: Record dictionary to update (modified in place)
         target_field: Target field name
         source_row: Source data row
         start_field: Start date field name
         end_field: End date field name
+        start_date_format / end_date_format: Optional strptime format (or list)
+                    for each date; None uses the default format list
     """
     if start_field and end_field:
         start_date = source_row.get(start_field)
         end_date = source_row.get(end_field)
-        duration = calculate_duration_in_days(start_date, end_date)
+        duration = calculate_duration_in_days(start_date, end_date, start_date_format, end_date_format)
         if duration is not None:
             record[target_field] = duration
 

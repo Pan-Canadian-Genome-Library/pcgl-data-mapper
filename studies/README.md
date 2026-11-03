@@ -290,6 +290,10 @@ preprocessing:
       month_field: dob_month
       day_field: dob_day       # Optional, defaults to 15
       default_day: 15          # Used if day_field not provided
+      # Fallback when year_field is empty: birth date = event date - age
+      event_date_field: [enrollment_date, admission_date]
+      event_date_format: '%d/%m/%Y'   # Optional; omit to use the default format list
+      age_field: age
   
   # Clean specific numeric fields
   - type: clean_numeric
@@ -352,6 +356,12 @@ mappings:
     params:
       birth_date_field: dob
       event_date_field: enrollment_date
+      # Optional strptime format (or list of formats) for each date.
+      # null/omitted tries: %Y-%m-%d, %Y/%m/%d, %Y%m%d, %m/%d/%Y, %d/%m/%Y
+      # (so an ambiguous "9/11/2021" is read as month/day = Sept 11).
+      # When set, only the given format(s) are used: '%d/%m/%Y' reads it as 9 Nov.
+      birth_date_format: null
+      event_date_format: '%d/%m/%Y'
       
   # ID generation
   - target_field: submitter_diagnosis_id
@@ -364,6 +374,17 @@ mappings:
   - source_field: enroll_date
     target_field: enrollment_date
     target_type: date
+    params:
+      date_format: '%d/%m/%Y'   # Optional; omit to use the default format list
+
+  # Duration between two dates
+  - target_field: treatment_duration
+    target_type: duration
+    params:
+      start_date_field: start_date
+      end_date_field: end_date
+      start_date_format: '%d/%m/%Y'   # Optional
+      end_date_format: '%d/%m/%Y'     # Optional
   
   # Radio value mapping (single selection, coded values → terms)
   - source_field: vital_status_code
